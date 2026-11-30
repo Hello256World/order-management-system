@@ -1,0 +1,9 @@
+# Go
+*.exe
+*.out
+bin/
+# Env files with secrets
+.env
+# IDE
+.idea/
+.vscode/
