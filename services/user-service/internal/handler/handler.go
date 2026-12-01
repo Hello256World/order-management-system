@@ -52,7 +52,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Email = strings.TrimSpace(req.Email)
 	if req.Name == "" || req.Email == "" {
-		writeJSON(w, http.StatusBadRequest, "name and email are required")
+		writeError(w, http.StatusBadRequest, "name and email are required")
 		return
 	}
 	if !strings.Contains(req.Email, "@") {
