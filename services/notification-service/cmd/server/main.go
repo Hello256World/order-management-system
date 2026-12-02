@@ -20,17 +20,24 @@ func main() {
 
 	cfg := config.Load()
 
-	repo := repository.NewMemoryRepository()
-	h := handler.New(repo)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := repository.OpenDB(ctx, cfg.DSN())
+	if err != nil {
+		slog.Error("cannot connect to database", "error", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	repo := repository.NewPostgresRepository(db)
+	h := handler.New(repo, db)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           h.Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	go func() {
 		slog.Info("notification-service starting", "port", cfg.Port)
@@ -47,7 +54,6 @@ func main() {
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		slog.Error("graceful shutdown failed", "error", err)
-		os.Exit(1)
 	}
 	slog.Info("bye")
 }

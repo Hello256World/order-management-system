@@ -1,19 +1,26 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/Hello256World/oms/notification-service/internal/repository"
 )
 
-type Handler struct {
-	repo repository.NotificationRepository
+type Pinger interface {
+	PingContext(ctx context.Context) error
 }
 
-func New(repo repository.NotificationRepository) *Handler {
-	return &Handler{repo: repo}
+type Handler struct {
+	repo repository.NotificationRepository
+	db   Pinger
+}
+
+func New(repo repository.NotificationRepository, db Pinger) *Handler {
+	return &Handler{repo: repo, db: db}
 }
 
 func (h *Handler) Routes() http.Handler {
@@ -28,7 +35,15 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (h *Handler) ready(w http.ResponseWriter, _ *http.Request) {
+func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+
+	if err := h.db.PingContext(ctx); err != nil {
+		slog.Error("readiness check failed", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "database not ready")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 

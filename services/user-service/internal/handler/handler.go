@@ -1,24 +1,32 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Hello256World/oms/user-service/internal/model"
 	"github.com/Hello256World/oms/user-service/internal/repository"
 )
 
-type Handler struct {
-	repo repository.UserRepository
+type Pinger interface {
+	PingContext(ctx context.Context) error
 }
 
-func New(repo repository.UserRepository) *Handler {
+type Handler struct {
+	repo repository.UserRepository
+	db   Pinger
+}
+
+func New(repo repository.UserRepository, db Pinger) *Handler {
 	return &Handler{
 		repo: repo,
+		db:   db,
 	}
 }
 
@@ -36,7 +44,15 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (h *Handler) ready(w http.ResponseWriter, _ *http.Request) {
+func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+
+	if err := h.db.PingContext(ctx); err != nil {
+		slog.Error("readiness check failed", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "database not ready")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 

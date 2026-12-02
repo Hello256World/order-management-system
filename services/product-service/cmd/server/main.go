@@ -16,23 +16,29 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	slog.SetDefault(logger)
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
 	cfg := config.Load()
 
-	repo := repository.NewMemoryRepository()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, os.Interrupt)
+	defer stop()
 
-	h := handler.New(repo)
+	db, err := repository.OpenDB(ctx, cfg.DSN())
+	if err != nil {
+		slog.Error("cannot connect to database", "error", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+
+	repo := repository.NewPostgresRepository(db)
+
+	h := handler.New(repo, db)
 
 	server := http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           h.Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, os.Interrupt)
-	defer stop()
 
 	go func() {
 		slog.Info("product-service starting", "port", cfg.Port)
@@ -50,7 +56,6 @@ func main() {
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slog.Error("graceful shutdown failed", "error", err)
-		os.Exit(1)
 	}
 	slog.Info("bye")
 }
